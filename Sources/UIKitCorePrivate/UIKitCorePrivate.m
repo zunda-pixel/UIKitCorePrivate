@@ -248,15 +248,6 @@ UIContextMenuInteraction *UIKitCorePrivateContextMenuInteractionCreateWithAccess
   return [[UIKitCorePrivateAccessoryContextMenuInteraction alloc] initWithDelegate:delegate];
 }
 
-@protocol UIKitCorePrivateContextMenuPresenting <NSObject>
-- (void)_presentMenuAtLocation:(CGPoint)location;
-@end
-
-void UIKitCorePrivateContextMenuInteractionPresentMenu(UIContextMenuInteraction *interaction, CGPoint location) {
-  if (![interaction respondsToSelector:@selector(_presentMenuAtLocation:)]) return;
-  [(id<UIKitCorePrivateContextMenuPresenting>)interaction _presentMenuAtLocation:location];
-}
-
 @protocol UIKitCorePrivateChatTapbackItemInitializing <NSObject>
 - (instancetype)initWithSender:(id)sender time:(NSDate *)time body:(NSAttributedString *)body
                     attributes:(id)attributes fileTransferGUIDs:(NSArray *)transfers flags:(NSUInteger)flags
