@@ -65,6 +65,10 @@ UIKIT_EXTERN UIContextMenuInteraction *UIKitCorePrivateContextMenuInteractionCre
   id<UIKitCorePrivateContextMenuInteractionDelegate> delegate
 ) NS_SWIFT_UI_ACTOR NS_SWIFT_NAME(makeContextMenuInteractionWithAccessories(delegate:));
 
+// Opens the menu of the interaction as a long press at `location` (in the coordinate space of its view) would.
+UIKIT_EXTERN void UIKitCorePrivateContextMenuInteractionPresentMenu(UIContextMenuInteraction *interaction, CGPoint location)
+  NS_SWIFT_UI_ACTOR NS_SWIFT_NAME(presentContextMenu(_:at:));
+
 NS_ASSUME_NONNULL_END
 
 #endif

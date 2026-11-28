@@ -10,9 +10,11 @@ NS_ASSUME_NONNULL_BEGIN
 /// `makeContextMenuInteractionWithAccessories(delegate:)`: UIKit and ChatKit then place it above the preview,
 /// with its tail at the top corner of the balloon (`isFromMe` picks the side).
 ///
-/// `onEmoji` is called when a reaction is chosen or chosen again. The six classic Tapbacks are given as their
-/// emoji (❤️ 👍 👎 😂 ‼️ ❓). ChatKit is not told which reactions the message already has, so the caller decides
-/// whether choosing adds or removes one.
+/// `ownReactions` are the emoji of the reactions the user already has on the message. ChatKit shows a reaction
+/// as selected, and adds it to the suggestions when it is not there. Messages lets a person have one Tapback on
+/// a message, so only the last of them is shown as selected.
+/// `onEmoji` is called when a reaction is chosen, whether it was selected or not: the caller decides whether
+/// choosing adds or removes it. The six classic Tapbacks are given and taken as their emoji (❤️ 👍 👎 😂 ‼️ ❓).
 /// `onEmojiInputChange` is called with YES when the emoji keyboard is about to open from the tail button, and
 /// with NO when the picker returns to its suggestions.
 /// `onDismissRequest` is called when the picker asks for the menu to be closed.
@@ -21,12 +23,12 @@ NS_ASSUME_NONNULL_BEGIN
 /// Stickers and Genmoji are turned off.
 /// Returns nil when ChatKit does not have the classes (checked on iOS 27.3).
 UIKIT_EXTERN UIView * _Nullable UIKitCorePrivateChatTapbackPickerCreate(
-  CGRect layoutBounds, BOOL isFromMe,
+  CGRect layoutBounds, BOOL isFromMe, NSArray<NSString *> *ownReactions,
   void (^onEmoji)(NSString *emoji),
   void (^onEmojiInputChange)(BOOL isActive),
   void (^onDismissRequest)(void)
 ) NS_SWIFT_UI_ACTOR
-  NS_SWIFT_NAME(makeChatTapbackPicker(layoutBounds:isFromMe:onEmoji:onEmojiInputChange:onDismissRequest:));
+  NS_SWIFT_NAME(makeChatTapbackPicker(layoutBounds:isFromMe:ownReactions:onEmoji:onEmojiInputChange:onDismissRequest:));
 
 NS_ASSUME_NONNULL_END
 

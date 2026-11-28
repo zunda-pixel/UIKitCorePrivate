@@ -248,6 +248,15 @@ UIContextMenuInteraction *UIKitCorePrivateContextMenuInteractionCreateWithAccess
   return [[UIKitCorePrivateAccessoryContextMenuInteraction alloc] initWithDelegate:delegate];
 }
 
+@protocol UIKitCorePrivateContextMenuPresenting <NSObject>
+- (void)_presentMenuAtLocation:(CGPoint)location;
+@end
+
+void UIKitCorePrivateContextMenuInteractionPresentMenu(UIContextMenuInteraction *interaction, CGPoint location) {
+  if (![interaction respondsToSelector:@selector(_presentMenuAtLocation:)]) return;
+  [(id<UIKitCorePrivateContextMenuPresenting>)interaction _presentMenuAtLocation:location];
+}
+
 @protocol UIKitCorePrivateChatTapbackItemInitializing <NSObject>
 - (instancetype)initWithSender:(id)sender time:(NSDate *)time body:(NSAttributedString *)body
                     attributes:(id)attributes fileTransferGUIDs:(NSArray *)transfers flags:(NSUInteger)flags
@@ -260,6 +269,109 @@ UIContextMenuInteraction *UIKitCorePrivateContextMenuInteractionCreateWithAccess
 @protocol UIKitCorePrivateChatTapbackAccessoryInitializing <NSObject>
 - (instancetype)init:(id)item layoutBounds:(CGRect)bounds delegate:(id)delegate;
 @end
+
+@protocol UIKitCorePrivateChatTapbackInitializing <NSObject>
+- (instancetype)initWithAssociatedMessageType:(NSInteger)type;
+- (instancetype)initWithEmoji:(NSString *)emoji isRemoved:(BOOL)removed;
+@end
+
+// The emoji of the classic Tapbacks, in the order of their types (IMAssociatedMessageTypeAcknowledgmentHeart = 2000
+// and so on).
+static NSArray<NSString *> *UIKitCorePrivateClassicTapbackEmoji(void) {
+  return @[@"❤️", @"👍", @"👎", @"😂", @"‼️", @"❓"];
+}
+
+static NSString *UIKitCorePrivateEmojiWithoutPresentationSelector(NSString *emoji) {
+  return [emoji stringByReplacingOccurrencesOfString:@"\uFE0F" withString:@""];
+}
+
+// Stands in for an object of ChatKit: anything it is asked beyond what a subclass implements answers nil or zero
+// instead of raising.
+@interface UIKitCorePrivateChatTapbackStandIn : NSObject
+@end
+
+@implementation UIKitCorePrivateChatTapbackStandIn
+
+- (NSMethodSignature *)methodSignatureForSelector:(SEL)selector {
+  return [super methodSignatureForSelector:selector] ?: [NSMethodSignature signatureWithObjCTypes:"@@:"];
+}
+
+- (void)forwardInvocation:(NSInvocation *)invocation {
+  id none = nil;
+  [invocation setReturnValue:&none];
+}
+
+@end
+
+// One reaction of the user, as the picker reads it from the Tapbacks that are on a message. The picker reads the
+// Tapback and whether it is from the user, and the message of a Tapback that is not among its suggestions
+// (checked on iOS 27.3).
+@interface UIKitCorePrivateChatTapbackAcknowledgment : UIKitCorePrivateChatTapbackStandIn
+@property (nonatomic, strong) id tapback;
+@end
+
+@implementation UIKitCorePrivateChatTapbackAcknowledgment
+- (BOOL)isFromMe { return YES; }
+@end
+
+// The Tapbacks on a message. The picker takes any object of ChatKit's aggregate class for them, and reads only
+// its acknowledgments (checked on iOS 27.3).
+@interface UIKitCorePrivateChatTapbackAggregate : UIKitCorePrivateChatTapbackStandIn
+@property (nonatomic, copy) NSArray *acknowledgments;
+@end
+
+@implementation UIKitCorePrivateChatTapbackAggregate
+
+- (BOOL)isKindOfClass:(Class)aClass {
+  // CKAggregateAcknowledgmentChatItem
+  if (aClass == UIKitCorePrivateChatKitClassFromBase64(@"Q0tBZ2dyZWdhdGVBY2tub3dsZWRnbWVudENoYXRJdGVt")) return YES;
+  return [super isKindOfClass:aClass];
+}
+
+@end
+
+static UIKitCorePrivateChatTapbackAggregate *UIKitCorePrivateChatTapbackAggregateCreate(NSArray<NSString *> *emoji) {
+  // IMClassicTapback, IMEmojiTapback
+  Class classicClass = UIKitCorePrivateChatKitClassFromBase64(@"SU1DbGFzc2ljVGFwYmFjaw==");
+  Class emojiClass = UIKitCorePrivateChatKitClassFromBase64(@"SU1FbW9qaVRhcGJhY2s=");
+  if (![classicClass instancesRespondToSelector:@selector(initWithAssociatedMessageType:)] ||
+      ![emojiClass instancesRespondToSelector:@selector(initWithEmoji:isRemoved:)]) return nil;
+  NSMutableArray *classicKeys = [NSMutableArray array];
+  for (NSString *classic in UIKitCorePrivateClassicTapbackEmoji()) {
+    [classicKeys addObject:UIKitCorePrivateEmojiWithoutPresentationSelector(classic)];
+  }
+  NSMutableArray *acknowledgments = [NSMutableArray array];
+  for (NSString *reaction in emoji) {
+    NSUInteger classic = [classicKeys indexOfObject:UIKitCorePrivateEmojiWithoutPresentationSelector(reaction)];
+    UIKitCorePrivateChatTapbackAcknowledgment *acknowledgment = [UIKitCorePrivateChatTapbackAcknowledgment new];
+    acknowledgment.tapback = classic == NSNotFound
+      ? [(id<UIKitCorePrivateChatTapbackInitializing>)[emojiClass alloc] initWithEmoji:reaction isRemoved:NO]
+      : [(id<UIKitCorePrivateChatTapbackInitializing>)[classicClass alloc] initWithAssociatedMessageType:2000 + (NSInteger)classic];
+    if (acknowledgment.tapback != nil) [acknowledgments addObject:acknowledgment];
+  }
+  if (acknowledgments.count == 0) return nil;
+  UIKitCorePrivateChatTapbackAggregate *aggregate = [UIKitCorePrivateChatTapbackAggregate new];
+  aggregate.acknowledgments = acknowledgments;
+  return aggregate;
+}
+
+// A subclass of ChatKit's item of a text message that answers the Tapbacks on the message from an associated
+// object, since the synthetic message has none.
+static const char UIKitCorePrivateChatTapbackAssociatedItemsKey = 0;
+
+static Class UIKitCorePrivateChatTapbackItemClass(Class chatItemClass) {
+  static Class itemClass;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    itemClass = objc_allocateClassPair(chatItemClass, "UIKitCorePrivateChatTapbackItem", 0);
+    if (itemClass == Nil) return;
+    class_addMethod(itemClass, @selector(visibleAssociatedMessageChatItems), imp_implementationWithBlock(^NSArray *(id item) {
+      return objc_getAssociatedObject(item, &UIKitCorePrivateChatTapbackAssociatedItemsKey) ?: @[];
+    }), "@@:");
+    objc_registerClassPair(itemClass);
+  });
+  return itemClass;
+}
 
 @protocol UIKitCorePrivateChatTapbackValue <NSObject>
 @property (nonatomic, readonly) NSInteger associatedMessageType;
@@ -310,14 +422,11 @@ UIContextMenuInteraction *UIKitCorePrivateContextMenuInteractionCreateWithAccess
   if ([tapback isKindOfClass:emojiClass]) {
     emoji = tapback.associatedMessageEmoji;
   } else {
-    // The classic Tapbacks have no emoji of their own (IMAssociatedMessageTypeAcknowledgmentHeart and so on).
-    switch (tapback.associatedMessageType) {
-      case 2000: emoji = @"❤️"; break;
-      case 2001: emoji = @"👍"; break;
-      case 2002: emoji = @"👎"; break;
-      case 2003: emoji = @"😂"; break;
-      case 2004: emoji = @"‼️"; break;
-      case 2005: emoji = @"❓"; break;
+    // The classic Tapbacks have no emoji of their own. A classic Tapback that is being removed has a type from 3000.
+    NSArray<NSString *> *classic = UIKitCorePrivateClassicTapbackEmoji();
+    NSInteger index = tapback.associatedMessageType % 1000;
+    if (tapback.associatedMessageType >= 2000 && tapback.associatedMessageType < 4000 && index < (NSInteger)classic.count) {
+      emoji = classic[index];
     }
   }
   if (emoji.length > 0) self.onEmoji(emoji);
@@ -326,7 +435,7 @@ UIContextMenuInteraction *UIKitCorePrivateContextMenuInteractionCreateWithAccess
 @end
 
 UIView *UIKitCorePrivateChatTapbackPickerCreate(
-  CGRect layoutBounds, BOOL isFromMe,
+  CGRect layoutBounds, BOOL isFromMe, NSArray<NSString *> *ownReactions,
   void (^onEmoji)(NSString *), void (^onEmojiInputChange)(BOOL), void (^onDismissRequest)(void)
 ) {
   // IMMessageItem, IMTextMessagePartChatItem, CKTextMessagePartChatItem
@@ -336,6 +445,11 @@ UIView *UIKitCorePrivateChatTapbackPickerCreate(
   // CKTapbackPickerContainerAccessoryView
   Class accessoryClass = UIKitCorePrivateChatKitClassFromBase64(@"Q0tUYXBiYWNrUGlja2VyQ29udGFpbmVyQWNjZXNzb3J5Vmlldw==");
   if (messageClass == Nil || partClass == Nil || chatItemClass == Nil || accessoryClass == Nil) return nil;
+  // The shape of these initializers was checked on iOS 27.3. With another shape the menu opens without the picker
+  // instead of raising an unrecognized selector.
+  if (![messageClass instancesRespondToSelector:@selector(initWithSender:time:body:attributes:fileTransferGUIDs:flags:error:guid:threadIdentifier:)] ||
+      ![partClass instancesRespondToSelector:@selector(_initWithItem:text:translationSecondaryText:index:messagePartRange:subject:isShowingEditHistory:showTranslationAlternateText:)] ||
+      ![accessoryClass instancesRespondToSelector:@selector(init:layoutBounds:delegate:)]) return nil;
 
   // ChatKit reads the item of the message when it builds the suggestions, and traps without one. The item
   // is synthetic: the picker only needs to know which side the balloon is on.
@@ -351,8 +465,14 @@ UIView *UIKitCorePrivateChatTapbackPickerCreate(
   SEL chatItemInitializer = UIKitCorePrivateSelectorFromBase64(@"aW5pdFdpdGhJTUNoYXRJdGVtOm1heFdpZHRoOg==");
   if (![chatItemClass instancesRespondToSelector:chatItemInitializer]) return nil;
   typedef id (*ChatItemInitializer)(__attribute__((ns_consumed)) id, SEL, id, CGFloat) __attribute__((ns_returns_retained));
-  id item = ((ChatItemInitializer)objc_msgSend)([chatItemClass alloc], chatItemInitializer, part, CGRectGetWidth(layoutBounds));
+  Class itemClass = UIKitCorePrivateChatTapbackItemClass(chatItemClass);
+  if (itemClass == Nil) return nil;
+  id item = ((ChatItemInitializer)objc_msgSend)([itemClass alloc], chatItemInitializer, part, CGRectGetWidth(layoutBounds));
   if (item == nil) return nil;
+  UIKitCorePrivateChatTapbackAggregate *aggregate = UIKitCorePrivateChatTapbackAggregateCreate(ownReactions);
+  if (aggregate != nil) {
+    objc_setAssociatedObject(item, &UIKitCorePrivateChatTapbackAssociatedItemsKey, @[aggregate], OBJC_ASSOCIATION_COPY_NONATOMIC);
+  }
 
   // The classic Tapbacks are drawn by frames of an animation, driven by a timer that stops while it takes
   // the app to be in the background. It takes a third-party app to be there all the time, which leaves the
