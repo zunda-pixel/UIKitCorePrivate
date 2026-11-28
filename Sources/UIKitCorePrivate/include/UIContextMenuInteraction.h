@@ -14,6 +14,8 @@ NS_SWIFT_NAME(ContextMenuStyle)
 @protocol UIKitCorePrivateContextMenuStyle <NSObject>
 @property (nonatomic) UIKitCorePrivateContextMenuLayout preferredLayout;
 @property (nonatomic) BOOL shouldMenuOverlapSourcePreview;
+// The space kept free between each edge of the container and the preview with its menu.
+@property (nonatomic) UIEdgeInsets preferredEdgeInsets;
 @end
 
 UIKIT_EXTERN id<UIKitCorePrivateContextMenuStyle> UIKitCorePrivateContextMenuStyleCreate(void)
