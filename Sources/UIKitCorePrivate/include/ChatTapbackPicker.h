@@ -10,9 +10,10 @@ NS_ASSUME_NONNULL_BEGIN
 /// `makeContextMenuInteractionWithAccessories(delegate:)`: UIKit and ChatKit then place it above the preview,
 /// with its tail at the top corner of the balloon (`isFromMe` picks the side).
 ///
-/// `ownReactions` are the emoji of the reactions the user already has on the message. ChatKit shows a reaction
-/// as selected, and adds it to the suggestions when it is not there. Messages lets a person have one Tapback on
-/// a message, so only the last of them is shown as selected.
+/// `ownReactions` are the emoji of the reactions the user already has on the message. They are shown as selected.
+/// Messages lets a person have one Tapback on a message: ChatKit selects the last one, and adds it to the
+/// suggestions when it is not there. The others are marked as selected when the picker has them among the
+/// classic Tapbacks and its suggestions, and are not shown otherwise.
 /// `onEmoji` is called when a reaction is chosen, whether it was selected or not: the caller decides whether
 /// choosing adds or removes it. The six classic Tapbacks are given and taken as their emoji (❤️ 👍 👎 😂 ‼️ ❓).
 /// `onEmojiInputChange` is called with YES when the emoji keyboard is about to open from the tail button, and

@@ -440,6 +440,76 @@ static Class UIKitCorePrivateChatTapbackItemClass(Class chatItemClass) {
 
 @end
 
+// Messages lets a person have one Tapback on a message, so the picker shows one of the reactions it is given as
+// selected. This view sits in the picker and marks the cells of the others as selected too, as cells come on
+// screen. A cell that is only marked still reports a choice when it is tapped.
+@interface UIKitCorePrivateChatTapbackSelectionMarker : UIView
+@property (nonatomic, copy) NSSet<NSString *> *reactions;
+@property (nonatomic, weak) UICollectionView *collectionView;
+@end
+
+@implementation UIKitCorePrivateChatTapbackSelectionMarker
+
+static void *UIKitCorePrivateChatTapbackSelectionContext = &UIKitCorePrivateChatTapbackSelectionContext;
+
+- (void)didMoveToWindow {
+  [super didMoveToWindow];
+  if (self.window == nil || self.collectionView != nil) return;
+  UICollectionView *collectionView = nil;
+  @try {
+    id controller = [[self.superview valueForKey:@"pickerBalloonParentView"] valueForKey:@"tapbackPickerViewController"];
+    if ([controller isKindOfClass:UIViewController.class]) collectionView = (UICollectionView *)[(UIViewController *)controller view];
+  } @catch (NSException *exception) {}
+  if (![collectionView isKindOfClass:UICollectionView.class]) return;
+  self.collectionView = collectionView;
+  // Cells come on screen when the picker loads its suggestions and when it is scrolled.
+  [collectionView addObserver:self forKeyPath:@"contentSize" options:0 context:UIKitCorePrivateChatTapbackSelectionContext];
+  [collectionView addObserver:self forKeyPath:@"contentOffset" options:0 context:UIKitCorePrivateChatTapbackSelectionContext];
+  [self markCells];
+}
+
+- (void)dealloc {
+  UICollectionView *collectionView = self.collectionView;
+  [collectionView removeObserver:self forKeyPath:@"contentSize" context:UIKitCorePrivateChatTapbackSelectionContext];
+  [collectionView removeObserver:self forKeyPath:@"contentOffset" context:UIKitCorePrivateChatTapbackSelectionContext];
+}
+
+- (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary *)change context:(void *)context {
+  if (context != UIKitCorePrivateChatTapbackSelectionContext) {
+    [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
+    return;
+  }
+  // The cells for a new size or offset are made in the layout pass that follows.
+  dispatch_async(dispatch_get_main_queue(), ^{ [self markCells]; });
+}
+
+- (void)markCells {
+  UICollectionView *collectionView = self.collectionView;
+  if (collectionView.window == nil) return;
+  NSMutableArray<NSString *> *classic = [NSMutableArray array];
+  for (NSString *emoji in UIKitCorePrivateClassicTapbackEmoji()) {
+    [classic addObject:UIKitCorePrivateEmojiWithoutPresentationSelector(emoji)];
+  }
+  for (UICollectionViewCell *cell in collectionView.visibleCells) {
+    if (cell.isSelected) continue;
+    NSIndexPath *indexPath = [collectionView indexPathForCell:cell];
+    if (indexPath == nil) continue;
+    NSString *emoji = nil;
+    if (indexPath.section == 0) {
+      // The first section has the classic Tapbacks, in the order of their types.
+      if (indexPath.item < (NSInteger)classic.count) emoji = classic[indexPath.item];
+    } else {
+      // A cell of an emoji has the emoji as its accessibility identifier. A reaction that is one of the
+      // classic Tapbacks is marked there, not on its emoji.
+      emoji = UIKitCorePrivateEmojiWithoutPresentationSelector(cell.accessibilityIdentifier ?: cell.accessibilityLabel ?: @"");
+      if ([classic containsObject:emoji]) emoji = nil;
+    }
+    if (emoji != nil && [self.reactions containsObject:emoji]) cell.selected = YES;
+  }
+}
+
+@end
+
 UIView *UIKitCorePrivateChatTapbackPickerCreate(
   CGRect layoutBounds, BOOL isFromMe, NSArray<NSString *> *ownReactions,
   void (^onEmoji)(NSString *), void (^onEmojiInputChange)(BOOL), void (^onDismissRequest)(void)
@@ -498,6 +568,15 @@ UIView *UIKitCorePrivateChatTapbackPickerCreate(
   host.onDismissRequest = onDismissRequest;
   UIView *accessory = (UIView *)[(id<UIKitCorePrivateChatTapbackAccessoryInitializing>)[accessoryClass alloc]
     init:item layoutBounds:layoutBounds delegate:host];
+  if (ownReactions.count > 1) {
+    NSMutableSet<NSString *> *reactions = [NSMutableSet set];
+    for (NSString *reaction in ownReactions) [reactions addObject:UIKitCorePrivateEmojiWithoutPresentationSelector(reaction)];
+    UIKitCorePrivateChatTapbackSelectionMarker *marker = [[UIKitCorePrivateChatTapbackSelectionMarker alloc] initWithFrame:CGRectZero];
+    marker.hidden = YES;
+    marker.userInteractionEnabled = NO;
+    marker.reactions = reactions;
+    [accessory addSubview:marker];
+  }
   // ChatKit holds its delegates weakly.
   static const char hostKey = 0;
   objc_setAssociatedObject(accessory, &hostKey, host, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
