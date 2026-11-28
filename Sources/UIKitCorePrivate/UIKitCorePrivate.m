@@ -118,15 +118,46 @@ typedef struct IMColorComponents {
 - (UIBezierPath * _Nullable)bezierPathForDragPreview;
 @end
 
-UIView *UIKitCorePrivateChatBalloonCreate(void) {
-  static Class balloonClass;
+static Class UIKitCorePrivateChatKitClassFromBase64(NSString *base64Name) {
   static dispatch_once_t onceToken;
   dispatch_once(&onceToken, ^{
     dlopen("/System/Library/PrivateFrameworks/ChatKit.framework/ChatKit", RTLD_NOW | RTLD_LOCAL);
-    // CKColoredBalloonView
-    balloonClass = UIKitCorePrivateClassFromBase64(@"Q0tDb2xvcmVkQmFsbG9vblZpZXc=");
   });
+  return UIKitCorePrivateClassFromBase64(base64Name);
+}
+
+UIView *UIKitCorePrivateChatBalloonCreate(void) {
+  // CKColoredBalloonView
+  Class balloonClass = UIKitCorePrivateChatKitClassFromBase64(@"Q0tDb2xvcmVkQmFsbG9vblZpZXc=");
   return [[balloonClass alloc] initWithFrame:CGRectZero];
+}
+
+@protocol UIKitCorePrivateChatGradientDrawing <NSObject>
+- (void)setGradientFrame:(CGRect)frame;
+- (void)setColors:(NSArray<UIColor *> *)colors;
+- (void)setReferenceView:(UIView * _Nullable)referenceView;
+@end
+
+UIView *UIKitCorePrivateChatGradientReferenceCreate(void) {
+  // CKGradientReferenceView
+  Class referenceClass = UIKitCorePrivateChatKitClassFromBase64(@"Q0tHcmFkaWVudFJlZmVyZW5jZVZpZXc=");
+  return [[referenceClass alloc] initWithFrame:CGRectZero];
+}
+
+void UIKitCorePrivateChatGradientReferenceSetGradientFrame(UIView *reference, CGRect frame) {
+  [(id<UIKitCorePrivateChatGradientDrawing>)reference setGradientFrame:frame];
+}
+
+UIView *UIKitCorePrivateChatGradientCreate(void) {
+  // CKGradientView
+  Class gradientClass = UIKitCorePrivateChatKitClassFromBase64(@"Q0tHcmFkaWVudFZpZXc=");
+  return [[gradientClass alloc] initWithFrame:CGRectZero];
+}
+
+void UIKitCorePrivateChatGradientConfigure(UIView *gradient, NSArray<UIColor *> *colors, UIView *reference) {
+  id<UIKitCorePrivateChatGradientDrawing> drawing = (id<UIKitCorePrivateChatGradientDrawing>)gradient;
+  [drawing setColors:colors];
+  [drawing setReferenceView:reference];
 }
 
 void UIKitCorePrivateChatBalloonConfigure(UIView *view, BOOL outgoing, BOOL hasTail, CGFloat radius, UIColor *fill) {
