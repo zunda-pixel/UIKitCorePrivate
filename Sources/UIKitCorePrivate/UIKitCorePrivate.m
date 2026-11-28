@@ -286,19 +286,26 @@ static NSString *UIKitCorePrivateEmojiWithoutPresentationSelector(NSString *emoj
 }
 
 // Stands in for an object of ChatKit: anything it is asked beyond what a subclass implements answers nil or zero
-// instead of raising.
+// instead of raising. The signature is taken from the class it stands in for, so that a method that returns a
+// structure or a floating-point number is answered with zeros of the right size.
 @interface UIKitCorePrivateChatTapbackStandIn : NSObject
+@property (nonatomic, strong) Class standsInFor;
 @end
 
 @implementation UIKitCorePrivateChatTapbackStandIn
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)selector {
-  return [super methodSignatureForSelector:selector] ?: [NSMethodSignature signatureWithObjCTypes:"@@:"];
+  return [super methodSignatureForSelector:selector]
+    ?: [self.standsInFor instanceMethodSignatureForSelector:selector]
+    ?: [NSMethodSignature signatureWithObjCTypes:"@@:"];
 }
 
 - (void)forwardInvocation:(NSInvocation *)invocation {
-  id none = nil;
-  [invocation setReturnValue:&none];
+  NSUInteger length = invocation.methodSignature.methodReturnLength;
+  if (length == 0) return;
+  void *zeros = calloc(1, length);
+  [invocation setReturnValue:zeros];
+  free(zeros);
 }
 
 @end
@@ -323,9 +330,7 @@ static NSString *UIKitCorePrivateEmojiWithoutPresentationSelector(NSString *emoj
 @implementation UIKitCorePrivateChatTapbackAggregate
 
 - (BOOL)isKindOfClass:(Class)aClass {
-  // CKAggregateAcknowledgmentChatItem
-  if (aClass == UIKitCorePrivateChatKitClassFromBase64(@"Q0tBZ2dyZWdhdGVBY2tub3dsZWRnbWVudENoYXRJdGVt")) return YES;
-  return [super isKindOfClass:aClass];
+  return aClass == self.standsInFor || [super isKindOfClass:aClass];
 }
 
 @end
@@ -340,10 +345,15 @@ static UIKitCorePrivateChatTapbackAggregate *UIKitCorePrivateChatTapbackAggregat
   for (NSString *classic in UIKitCorePrivateClassicTapbackEmoji()) {
     [classicKeys addObject:UIKitCorePrivateEmojiWithoutPresentationSelector(classic)];
   }
+  // IMMessageAcknowledgmentChatItem, CKAggregateAcknowledgmentChatItem
+  Class acknowledgmentClass = UIKitCorePrivateChatKitClassFromBase64(@"SU1NZXNzYWdlQWNrbm93bGVkZ21lbnRDaGF0SXRlbQ==");
+  Class aggregateClass = UIKitCorePrivateChatKitClassFromBase64(@"Q0tBZ2dyZWdhdGVBY2tub3dsZWRnbWVudENoYXRJdGVt");
+  if (aggregateClass == Nil) return nil;
   NSMutableArray *acknowledgments = [NSMutableArray array];
   for (NSString *reaction in emoji) {
     NSUInteger classic = [classicKeys indexOfObject:UIKitCorePrivateEmojiWithoutPresentationSelector(reaction)];
     UIKitCorePrivateChatTapbackAcknowledgment *acknowledgment = [UIKitCorePrivateChatTapbackAcknowledgment new];
+    acknowledgment.standsInFor = acknowledgmentClass;
     acknowledgment.tapback = classic == NSNotFound
       ? [(id<UIKitCorePrivateChatTapbackInitializing>)[emojiClass alloc] initWithEmoji:reaction isRemoved:NO]
       : [(id<UIKitCorePrivateChatTapbackInitializing>)[classicClass alloc] initWithAssociatedMessageType:2000 + (NSInteger)classic];
@@ -351,6 +361,7 @@ static UIKitCorePrivateChatTapbackAggregate *UIKitCorePrivateChatTapbackAggregat
   }
   if (acknowledgments.count == 0) return nil;
   UIKitCorePrivateChatTapbackAggregate *aggregate = [UIKitCorePrivateChatTapbackAggregate new];
+  aggregate.standsInFor = aggregateClass;
   aggregate.acknowledgments = acknowledgments;
   return aggregate;
 }
@@ -480,7 +491,11 @@ UIView *UIKitCorePrivateChatTapbackPickerCreate(
   // CKImageAnimationTimer
   Class<UIKitCorePrivateChatImageAnimationTimer> timerClass =
     (id)UIKitCorePrivateChatKitClassFromBase64(@"Q0tJbWFnZUFuaW1hdGlvblRpbWVy");
-  [[timerClass sharedTimer] setShouldStopWhenBackgrounded:NO];
+  // The timer runs only while something it animates is on screen, so it is left this way.
+  if ([(id)timerClass respondsToSelector:@selector(sharedTimer)] &&
+      [(id)timerClass instancesRespondToSelector:@selector(setShouldStopWhenBackgrounded:)]) {
+    [[timerClass sharedTimer] setShouldStopWhenBackgrounded:NO];
+  }
 
   UIKitCorePrivateChatTapbackPickerHost *host = [UIKitCorePrivateChatTapbackPickerHost new];
   host.onEmoji = onEmoji;
