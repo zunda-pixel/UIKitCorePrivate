@@ -339,7 +339,11 @@ static UIKitCorePrivateChatTapbackAggregate *UIKitCorePrivateChatTapbackAggregat
   // IMMessageAcknowledgmentChatItem, CKAggregateAcknowledgmentChatItem
   Class acknowledgmentClass = UIKitCorePrivateChatKitClassFromBase64(@"SU1NZXNzYWdlQWNrbm93bGVkZ21lbnRDaGF0SXRlbQ==");
   Class aggregateClass = UIKitCorePrivateChatKitClassFromBase64(@"Q0tBZ2dyZWdhdGVBY2tub3dsZWRnbWVudENoYXRJdGVt");
-  if (aggregateClass == Nil) return nil;
+  // The picker reads these of the Tapbacks on a message (checked on iOS 27.3). When ChatKit no longer has them, the
+  // picker is shown without a selection instead of being handed stand-ins it would read something else from.
+  if (![aggregateClass instancesRespondToSelector:@selector(acknowledgments)] ||
+      ![acknowledgmentClass instancesRespondToSelector:@selector(tapback)] ||
+      ![acknowledgmentClass instancesRespondToSelector:@selector(isFromMe)]) return nil;
   NSMutableArray *acknowledgments = [NSMutableArray array];
   for (NSString *reaction in emoji) {
     NSUInteger classic = [classicKeys indexOfObject:UIKitCorePrivateEmojiWithoutPresentationSelector(reaction)];
