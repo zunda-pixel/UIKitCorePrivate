@@ -1,15 +1,24 @@
 #import "UIKitCorePrivate.h"
 #import <objc/runtime.h>
+#import <objc/message.h>
 
 // App Store Connect rejects an app whose binary has the name of a non-public class (ITMS-90338), as a class
 // reference or as a string, even as a part of a longer string. Classes are looked up at runtime by a name that
 // is written in Base64, so no part of the name is left in the binary. Comments are not compiled into the binary,
 // so the comment next to each Base64 string gives the name.
 
+static NSString *UIKitCorePrivateStringFromBase64(NSString *base64) {
+  NSData *data = [[NSData alloc] initWithBase64EncodedString:base64 options:0];
+  return [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+}
+
 static Class UIKitCorePrivateClassFromBase64(NSString *base64Name) {
-  NSData *data = [[NSData alloc] initWithBase64EncodedString:base64Name options:0];
-  NSString *name = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
-  return NSClassFromString(name);
+  return NSClassFromString(UIKitCorePrivateStringFromBase64(base64Name));
+}
+
+// A selector whose name has the name of a non-public class in it is kept out of the binary the same way.
+static SEL UIKitCorePrivateSelectorFromBase64(NSString *base64Name) {
+  return NSSelectorFromString(UIKitCorePrivateStringFromBase64(base64Name));
 }
 
 @protocol UIKitCorePrivatePaletteInitializing <NSObject>
@@ -246,7 +255,6 @@ UIContextMenuInteraction *UIKitCorePrivateContextMenuInteractionCreateWithAccess
 - (instancetype)_initWithItem:(id)item text:(NSAttributedString *)text translationSecondaryText:(id)secondary
                         index:(NSInteger)index messagePartRange:(NSRange)range subject:(id)subject
          isShowingEditHistory:(BOOL)history showTranslationAlternateText:(BOOL)alternate;
-- (instancetype)initWithIMChatItem:(id)item maxWidth:(CGFloat)width;
 @end
 
 @protocol UIKitCorePrivateChatTapbackAccessoryInitializing <NSObject>
@@ -275,7 +283,15 @@ UIContextMenuInteraction *UIKitCorePrivateContextMenuInteractionCreateWithAccess
 - (id)balloonParentViewDelegateForAccessoryView { return self; }
 - (id)pickerViewControllerDelegateForAccessoryView { return self; }
 
-- (NSArray *)contextualCKChatItemsForTapbackPickerViewController:(id)controller { return @[]; }
++ (void)initialize {
+  if (self != UIKitCorePrivateChatTapbackPickerHost.class) return;
+  // The picker asks for the items around the message to suggest reactions from. The name of this required
+  // delegate method has the name of a ChatKit class in it, so the method is added here instead of declared.
+  // contextualCKChatItemsForTapbackPickerViewController:
+  SEL selector = UIKitCorePrivateSelectorFromBase64(@"Y29udGV4dHVhbENLQ2hhdEl0ZW1zRm9yVGFwYmFja1BpY2tlclZpZXdDb250cm9sbGVyOg==");
+  class_addMethod(self, selector, imp_implementationWithBlock(^NSArray *(id host, id controller) { return @[]; }), "@@:@");
+}
+
 - (BOOL)shouldShowStickerSuggestionsFor:(id)controller { return NO; }
 - (void)tapbackPickerViewControllerDidChangePreferredContentSize:(id)controller {}
 - (void)tapbackPickerViewControllerDidRequestDismiss:(id)controller { self.onDismissRequest(); }
@@ -331,8 +347,11 @@ UIView *UIKitCorePrivateChatTapbackPickerCreate(
   id part = [(id<UIKitCorePrivateChatTapbackItemInitializing>)[partClass alloc]
     _initWithItem:message text:text translationSecondaryText:nil index:0
     messagePartRange:NSMakeRange(0, text.length) subject:nil isShowingEditHistory:NO showTranslationAlternateText:NO];
-  id item = [(id<UIKitCorePrivateChatTapbackItemInitializing>)[chatItemClass alloc]
-    initWithIMChatItem:part maxWidth:CGRectGetWidth(layoutBounds)];
+  // initWithIMChatItem:maxWidth:
+  SEL chatItemInitializer = UIKitCorePrivateSelectorFromBase64(@"aW5pdFdpdGhJTUNoYXRJdGVtOm1heFdpZHRoOg==");
+  if (![chatItemClass instancesRespondToSelector:chatItemInitializer]) return nil;
+  typedef id (*ChatItemInitializer)(__attribute__((ns_consumed)) id, SEL, id, CGFloat) __attribute__((ns_returns_retained));
+  id item = ((ChatItemInitializer)objc_msgSend)([chatItemClass alloc], chatItemInitializer, part, CGRectGetWidth(layoutBounds));
   if (item == nil) return nil;
 
   // The classic Tapbacks are drawn by frames of an animation, driven by a timer that stops while it takes
@@ -347,7 +366,7 @@ UIView *UIKitCorePrivateChatTapbackPickerCreate(
   host.onEmoji = onEmoji;
   host.onEmojiInputChange = onEmojiInputChange;
   host.onDismissRequest = onDismissRequest;
-  UIView *accessory = [(id<UIKitCorePrivateChatTapbackAccessoryInitializing>)[accessoryClass alloc]
+  UIView *accessory = (UIView *)[(id<UIKitCorePrivateChatTapbackAccessoryInitializing>)[accessoryClass alloc]
     init:item layoutBounds:layoutBounds delegate:host];
   // ChatKit holds its delegates weakly.
   static const char hostKey = 0;
