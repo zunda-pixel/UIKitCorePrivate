@@ -389,8 +389,9 @@ static Class UIKitCorePrivateChatTapbackItemClass(Class chatItemClass) {
 - (void)setShouldStopWhenBackgrounded:(BOOL)stops;
 @end
 
-// The delegate of both the accessory view and the picker inside it.
-@interface UIKitCorePrivateChatTapbackPickerHost : NSObject
+// The delegate of both the accessory view and the picker inside it. A delegate method that is not implemented
+// here answers nil or zero instead of raising.
+@interface UIKitCorePrivateChatTapbackPickerHost : UIKitCorePrivateChatTapbackStandIn
 @property (nonatomic, copy) void (^onEmoji)(NSString *);
 @property (nonatomic, copy) void (^onEmojiInputChange)(BOOL);
 @property (nonatomic, copy) void (^onDismissRequest)(void);
@@ -427,7 +428,7 @@ static Class UIKitCorePrivateChatTapbackItemClass(Class chatItemClass) {
   NSString *emoji = nil;
   if ([tapback isKindOfClass:emojiClass]) {
     emoji = tapback.associatedMessageEmoji;
-  } else {
+  } else if ([tapback respondsToSelector:@selector(associatedMessageType)]) {
     // The classic Tapbacks have no emoji of their own. A classic Tapback that is being removed has a type from 3000.
     NSArray<NSString *> *classic = UIKitCorePrivateClassicTapbackEmoji();
     NSInteger index = tapback.associatedMessageType % 1000;
@@ -568,6 +569,7 @@ UIView *UIKitCorePrivateChatTapbackPickerCreate(
   host.onDismissRequest = onDismissRequest;
   UIView *accessory = (UIView *)[(id<UIKitCorePrivateChatTapbackAccessoryInitializing>)[accessoryClass alloc]
     init:item layoutBounds:layoutBounds delegate:host];
+  if (accessory == nil) return nil;
   if (ownReactions.count > 1) {
     NSMutableSet<NSString *> *reactions = [NSMutableSet set];
     for (NSString *reaction in ownReactions) [reactions addObject:UIKitCorePrivateEmojiWithoutPresentationSelector(reaction)];
