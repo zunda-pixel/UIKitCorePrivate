@@ -664,10 +664,173 @@ UIView *UIKitCorePrivateChatTapbackPickerCreate(
 - (void)dismissImmediatelyWithNoAnimations;
 @end
 
+@protocol UIKitCorePrivateChatTapbackPileBuilding <NSObject>
+- (instancetype)initWithSender:(id)sender time:(NSDate *)time body:(NSAttributedString *)body attributes:(id)attributes
+             fileTransferGUIDs:(NSArray *)transfers flags:(NSUInteger)flags error:(id)error guid:(NSString *)guid
+         associatedMessageGUID:(NSString *)associatedGUID associatedMessageType:(NSInteger)type
+        associatedMessageRange:(NSRange)range associatedMessageEmoji:(NSString *)emoji
+            messageSummaryInfo:(id)summary threadIdentifier:(id)thread;
+- (instancetype)_initWithItem:(id)item sender:(id)sender tapback:(id)tapback chatContext:(id)context;
+- (instancetype)_initWithAcknowledgments:(NSArray *)acknowledgments;
+- (void)_setParentMessageIsFromMe:(BOOL)isFromMe;
+- (CGRect)frameRelativeToParentFrame:(CGRect)frame;
+- (void)configureForAggregateAcknowledgmentChatItem:(id)item;
++ (CGFloat)topOfPileBubbleRadius;
+- (Class)balloonViewClass;
+- (CGSize)size;
+- (void)setGradientReferenceView:(UIView *)view;
+- (void)setNeedsPrepareForDisplay;
+- (void)prepareForDisplayIfNeeded;
+@end
+
+// The view that has ChatKit's pile of Tapbacks. ChatKit makes a balloon view of a class that depends on the
+// Tapbacks, so the balloon view is made again when they change.
+@interface UIKitCorePrivateChatTapbackPileView : UIView
+@property (nonatomic, strong) UIView *balloon;
+@property (nonatomic) CGSize pileSize;
+@end
+
+@implementation UIKitCorePrivateChatTapbackPileView
+
+- (void)layoutSubviews {
+  [super layoutSubviews];
+  self.balloon.frame = (CGRect){CGPointZero, self.pileSize};
+}
+
+- (CGSize)sizeThatFits:(CGSize)size { return self.pileSize; }
+- (CGSize)intrinsicContentSize { return self.pileSize; }
+
+@end
+
+UIView *UIKitCorePrivateChatTapbackPileCreate(void) {
+  UIKitCorePrivateChatTapbackPileView *pile = [[UIKitCorePrivateChatTapbackPileView alloc] initWithFrame:CGRectZero];
+  // The pile is shown: taps are the caller's.
+  pile.userInteractionEnabled = NO;
+  return pile;
+}
+
+// ChatKit's item of the Tapbacks on a message, made from their emoji alone.
+static id<UIKitCorePrivateChatTapbackPileBuilding> UIKitCorePrivateChatTapbackPileItemCreate(
+  NSArray<NSString *> *reactions, NSArray<NSString *> *ownReactions, BOOL isFromMe, CGFloat width
+) {
+  // IMAssociatedMessageItem, IMMessageAcknowledgmentChatItem, IMAggregateAcknowledgmentChatItem,
+  // CKAggregateAcknowledgmentChatItem, IMClassicTapback, IMEmojiTapback
+  Class messageClass = UIKitCorePrivateChatKitClassFromBase64(@"SU1Bc3NvY2lhdGVkTWVzc2FnZUl0ZW0=");
+  Class acknowledgmentClass = UIKitCorePrivateChatKitClassFromBase64(@"SU1NZXNzYWdlQWNrbm93bGVkZ21lbnRDaGF0SXRlbQ==");
+  Class aggregateClass = UIKitCorePrivateChatKitClassFromBase64(@"SU1BZ2dyZWdhdGVBY2tub3dsZWRnbWVudENoYXRJdGVt");
+  Class chatItemClass = UIKitCorePrivateChatKitClassFromBase64(@"Q0tBZ2dyZWdhdGVBY2tub3dsZWRnbWVudENoYXRJdGVt");
+  Class classicClass = UIKitCorePrivateChatKitClassFromBase64(@"SU1DbGFzc2ljVGFwYmFjaw==");
+  Class emojiClass = UIKitCorePrivateChatKitClassFromBase64(@"SU1FbW9qaVRhcGJhY2s=");
+  // initWithIMChatItem:maxWidth:
+  SEL chatItemInitializer = UIKitCorePrivateSelectorFromBase64(@"aW5pdFdpdGhJTUNoYXRJdGVtOm1heFdpZHRoOg==");
+  // The shape of these was checked on iOS 27.3. With another shape the pile stays empty, instead of raising an
+  // unrecognized selector.
+  if (![messageClass instancesRespondToSelector:@selector(initWithSender:time:body:attributes:fileTransferGUIDs:flags:error:guid:associatedMessageGUID:associatedMessageType:associatedMessageRange:associatedMessageEmoji:messageSummaryInfo:threadIdentifier:)] ||
+      ![acknowledgmentClass instancesRespondToSelector:@selector(_initWithItem:sender:tapback:chatContext:)] ||
+      ![acknowledgmentClass instancesRespondToSelector:@selector(_setParentMessageIsFromMe:)] ||
+      ![aggregateClass instancesRespondToSelector:@selector(_setParentMessageIsFromMe:)] ||
+      ![aggregateClass instancesRespondToSelector:@selector(_initWithAcknowledgments:)] ||
+      ![chatItemClass instancesRespondToSelector:chatItemInitializer] ||
+      ![chatItemClass instancesRespondToSelector:@selector(balloonViewClass)] ||
+      ![classicClass instancesRespondToSelector:@selector(initWithAssociatedMessageType:)] ||
+      ![emojiClass instancesRespondToSelector:@selector(initWithEmoji:isRemoved:)]) return nil;
+
+  NSMutableArray<NSString *> *classicKeys = [NSMutableArray array];
+  for (NSString *classic in UIKitCorePrivateClassicTapbackEmoji()) {
+    [classicKeys addObject:UIKitCorePrivateEmojiWithoutPresentationSelector(classic)];
+  }
+  // The Tapbacks are on a message that only they name: the message itself is not made.
+  NSString *parent = [NSString stringWithFormat:@"p:0/%@", NSUUID.UUID.UUIDString];
+  NSArray<NSString *> *emoji = [reactions arrayByAddingObjectsFromArray:ownReactions];
+  NSDate *now = NSDate.date;
+  NSMutableArray *acknowledgments = [NSMutableArray array];
+  for (NSUInteger i = 0; i < emoji.count; i++) {
+    NSUInteger classic = [classicKeys indexOfObject:UIKitCorePrivateEmojiWithoutPresentationSelector(emoji[i])];
+    // 2000 and up are the classic Tapbacks, 2006 is an emoji. 1 << 2 is the "from me" flag.
+    NSInteger type = classic == NSNotFound ? 2006 : 2000 + (NSInteger)classic;
+    BOOL mine = i >= reactions.count;
+    id message = [(id<UIKitCorePrivateChatTapbackPileBuilding>)[messageClass alloc]
+      initWithSender:nil time:[now dateByAddingTimeInterval:(NSTimeInterval)i] body:nil attributes:nil fileTransferGUIDs:@[]
+      flags:mine ? 1 << 2 : 0 error:nil guid:NSUUID.UUID.UUIDString
+      associatedMessageGUID:parent associatedMessageType:type associatedMessageRange:NSMakeRange(0, 1)
+      associatedMessageEmoji:classic == NSNotFound ? emoji[i] : nil messageSummaryInfo:nil threadIdentifier:nil];
+    id tapback = classic == NSNotFound
+      ? [(id<UIKitCorePrivateChatTapbackInitializing>)[emojiClass alloc] initWithEmoji:emoji[i] isRemoved:NO]
+      : [(id<UIKitCorePrivateChatTapbackInitializing>)[classicClass alloc] initWithAssociatedMessageType:type];
+    id acknowledgment = [(id<UIKitCorePrivateChatTapbackPileBuilding>)[acknowledgmentClass alloc]
+      _initWithItem:message sender:nil tapback:tapback chatContext:nil];
+    if (acknowledgment == nil) continue;
+    [acknowledgment _setParentMessageIsFromMe:isFromMe];
+    [acknowledgments addObject:acknowledgment];
+  }
+  if (acknowledgments.count == 0) return nil;
+  id aggregate = [(id<UIKitCorePrivateChatTapbackPileBuilding>)[aggregateClass alloc] _initWithAcknowledgments:acknowledgments];
+  if (aggregate == nil) return nil;
+  // The side of the message turns the pile: its tail is on the side of the balloon.
+  [aggregate _setParentMessageIsFromMe:isFromMe];
+  typedef id (*ChatItemInitializer)(__attribute__((ns_consumed)) id, SEL, id, CGFloat) __attribute__((ns_returns_retained));
+  id<UIKitCorePrivateChatTapbackPileBuilding> item =
+    ((ChatItemInitializer)objc_msgSend)([chatItemClass alloc], chatItemInitializer, aggregate, width);
+  return item;
+}
+
+BOOL UIKitCorePrivateChatTapbackPileConfigure(
+  UIView *view, NSArray<NSString *> *reactions, NSArray<NSString *> *ownReactions, BOOL isFromMe, CGFloat width,
+  UIView *gradientReference
+) {
+  if (![view isKindOfClass:UIKitCorePrivateChatTapbackPileView.class]) return NO;
+  UIKitCorePrivateChatTapbackPileView *pile = (UIKitCorePrivateChatTapbackPileView *)view;
+  [pile.balloon removeFromSuperview];
+  pile.balloon = nil;
+  pile.pileSize = CGSizeZero;
+  [pile invalidateIntrinsicContentSize];
+  if (reactions.count + ownReactions.count == 0) return YES;
+
+  id<UIKitCorePrivateChatTapbackPileBuilding> item =
+    UIKitCorePrivateChatTapbackPileItemCreate(reactions, ownReactions, isFromMe, width);
+  // CKBalloonViewForClass
+  UIView *(*makeBalloon)(Class) = dlsym(RTLD_DEFAULT, UIKitCorePrivateStringFromBase64(@"Q0tCYWxsb29uVmlld0ZvckNsYXNz").UTF8String);
+  SEL configure = @selector(configureForAggregateAcknowledgmentChatItem:);
+  if (item == nil || makeBalloon == NULL) return NO;
+  UIView *balloon = makeBalloon([item balloonViewClass]);
+  if (balloon == nil || ![balloon respondsToSelector:configure]) return NO;
+  [(id<UIKitCorePrivateChatTapbackPileBuilding>)balloon configureForAggregateAcknowledgmentChatItem:item];
+  if (gradientReference != nil && [balloon respondsToSelector:@selector(setGradientReferenceView:)]) {
+    [(id<UIKitCorePrivateChatTapbackPileBuilding>)balloon setGradientReferenceView:gradientReference];
+  }
+  UIKitCorePrivateChatTapbackAnimationTimerKeepRunning();
+  pile.balloon = balloon;
+  pile.pileSize = [item size];
+  [pile addSubview:balloon];
+  [(id<UIKitCorePrivateChatTapbackPileBuilding>)balloon setNeedsPrepareForDisplay];
+  [(id<UIKitCorePrivateChatTapbackPileBuilding>)balloon prepareForDisplayIfNeeded];
+  [pile invalidateIntrinsicContentSize];
+  [pile setNeedsLayout];
+  return YES;
+}
+
+UIOffset UIKitCorePrivateChatTapbackPilePlacement(void) {
+  static UIOffset placement;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    // CKTapbackPileTemplate
+    Class<UIKitCorePrivateChatTapbackPileBuilding> templateClass = (id)UIKitCorePrivateChatKitClassFromBase64(@"Q0tUYXBiYWNrUGlsZVRlbXBsYXRl");
+    id<UIKitCorePrivateChatTapbackPileBuilding> item = UIKitCorePrivateChatTapbackPileItemCreate(@[@"❤️"], @[], NO, 320);
+    if (![(id)templateClass respondsToSelector:@selector(topOfPileBubbleRadius)] ||
+        ![item respondsToSelector:@selector(frameRelativeToParentFrame:)]) return;
+    // ChatKit places the pile from the frame of the balloon. The horizontal place it then gives the pile in its
+    // cell is the same for every balloon: the bubble at the top of the pile is centered on the edge.
+    CGRect frame = [item frameRelativeToParentFrame:CGRectMake(0, 0, 200, 100)];
+    placement = UIOffsetMake([templateClass topOfPileBubbleRadius], CGRectGetMinY(frame));
+  });
+  return placement;
+}
+
 // The delegate of ChatKit's full-screen balloon view controller, in place of the chat controller of Messages.
 // A delegate method that is not implemented here is either not called (ChatKit asks first) or answers nil or zero.
 @interface UIKitCorePrivateChatTapbackOverlayHost : UIKitCorePrivateChatTapbackStandIn
 @property (nonatomic, strong) UIView *balloon;
+@property (nonatomic, weak) UIKitCorePrivateChatTapbackPileView *pile;
 @property (nonatomic, copy) NSArray *contextItems;
 @property (nonatomic, copy) CGRect (^balloonFrame)(UIView *);
 @property (nonatomic, copy) void (^onEmoji)(NSString *);
@@ -686,6 +849,11 @@ UIView *UIKitCorePrivateChatTapbackPickerCreate(
 // The balloon in the transcript. Messages hands over ChatKit's own balloon view; here the caller hides and shows
 // its own view when it is told to.
 - (id)fullScreenBalloonViewController:(UIViewController *)controller balloonViewForChatItem:(id)item { return nil; }
+// The pile of Tapbacks on the balloon in the transcript. ChatKit grows the picker out of it.
+- (UIView *)associatedTapbackPileViewForFullScreenBalloonViewController:(id)controller { return self.pile.balloon; }
+- (void)fullScreenBalloonViewController:(id)controller updateTapbackPileAppearanceAsHidden:(BOOL)hidden {
+  self.pile.balloon.hidden = hidden;
+}
 - (void)fullScreenBalloonViewController:(id)controller updateTranscriptBalloonViewAppearanceAsHidden:(BOOL)hidden {
   self.onBalloonHiddenChange(hidden);
 }
@@ -723,6 +891,7 @@ UIView *UIKitCorePrivateChatTapbackPickerCreate(
   if (self.isClosing && animated) return;
   self.isClosing = YES;
   void (^completion)(void) = ^{
+    self.pile.balloon.hidden = NO;
     void (^onDismiss)(void) = self.onDismiss;
     self.onDismiss = nil;
     if (onDismiss != nil) onDismiss();
@@ -742,7 +911,7 @@ UIView *UIKitCorePrivateChatTapbackPickerCreate(
 static const char UIKitCorePrivateChatTapbackOverlayHostKey = 0;
 
 UIViewController *UIKitCorePrivateChatTapbackOverlayCreate(
-  UIView *balloon, CGFloat width, CGRect (^balloonFrame)(UIView *),
+  UIView *balloon, UIView *pile, CGFloat width, CGRect (^balloonFrame)(UIView *),
   NSArray<UIKitCorePrivateChatTapbackMessage *> *messages, NSInteger messageIndex, NSArray<NSString *> *ownReactions,
   void (^onEmoji)(NSString *), void (^onEmojiInputChange)(BOOL), void (^onBalloonHiddenChange)(BOOL),
   void (^onDismiss)(void)
@@ -766,6 +935,7 @@ UIViewController *UIKitCorePrivateChatTapbackOverlayCreate(
   // The delegate methods that return a rectangle take their signatures from the chat controller of Messages.
   host.standsInFor = chatControllerClass;
   host.balloon = balloon;
+  if ([pile isKindOfClass:UIKitCorePrivateChatTapbackPileView.class]) host.pile = (UIKitCorePrivateChatTapbackPileView *)pile;
   host.contextItems = items;
   host.balloonFrame = balloonFrame;
   host.onEmoji = onEmoji;
