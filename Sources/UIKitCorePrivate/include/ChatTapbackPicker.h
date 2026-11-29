@@ -10,7 +10,8 @@ NS_SWIFT_NAME(ChatTapbackMessage)
 @interface UIKitCorePrivateChatTapbackMessage : NSObject
 @property (nonatomic, readonly, copy) NSString *text;
 @property (nonatomic, readonly) BOOL isFromMe;
-/// The emoji of the reactions that other people have on the message.
+/// The emoji of the reactions on the message. For the message that the picker is for, leave out the reactions of
+/// the user: those are given as `ownReactions`.
 @property (nonatomic, readonly, copy) NSArray<NSString *> *reactions;
 - (instancetype)initWithText:(NSString *)text isFromMe:(BOOL)isFromMe reactions:(NSArray<NSString *> *)reactions
   NS_DESIGNATED_INITIALIZER;

@@ -321,11 +321,10 @@ static NSString *UIKitCorePrivateEmojiWithoutPresentationSelector(NSString *emoj
 @interface UIKitCorePrivateChatTapbackAcknowledgment : UIKitCorePrivateChatTapbackStandIn
 @property (nonatomic, strong) id tapback;
 @property (nonatomic) BOOL isFromMe;
+@property (nonatomic, strong) NSDate *time;
 @end
 
 @implementation UIKitCorePrivateChatTapbackAcknowledgment
-// ChatKit orders the Tapbacks of other people by their time, and traps without one.
-- (NSDate *)time { return NSDate.date; }
 @end
 
 // The Tapbacks on a message. The picker takes any object of ChatKit's aggregate class for them, and reads only
@@ -365,12 +364,16 @@ static UIKitCorePrivateChatTapbackAggregate *UIKitCorePrivateChatTapbackAggregat
   NSMutableArray *acknowledgments = [NSMutableArray array];
   // ChatKit takes the last Tapback of the user as the selected one, so those come last.
   NSArray<NSString *> *emoji = [otherReactions arrayByAddingObjectsFromArray:ownReactions];
+  NSDate *now = NSDate.date;
   for (NSUInteger i = 0; i < emoji.count; i++) {
     NSString *reaction = emoji[i];
     NSUInteger classic = [classicKeys indexOfObject:UIKitCorePrivateEmojiWithoutPresentationSelector(reaction)];
     UIKitCorePrivateChatTapbackAcknowledgment *acknowledgment = [UIKitCorePrivateChatTapbackAcknowledgment new];
     acknowledgment.standsInFor = acknowledgmentClass;
     acknowledgment.isFromMe = i >= otherReactions.count;
+    // ChatKit orders the Tapbacks of other people by their time, and traps without one. The times keep the
+    // order they were given in.
+    acknowledgment.time = [now dateByAddingTimeInterval:(NSTimeInterval)i];
     acknowledgment.tapback = classic == NSNotFound
       ? [(id<UIKitCorePrivateChatTapbackInitializing>)[emojiClass alloc] initWithEmoji:reaction isRemoved:NO]
       : [(id<UIKitCorePrivateChatTapbackInitializing>)[classicClass alloc] initWithAssociatedMessageType:2000 + (NSInteger)classic];
