@@ -669,7 +669,8 @@ UIView *UIKitCorePrivateChatTapbackPickerCreate(
 }
 
 - (void)close:(id<UIKitCorePrivateChatFullScreenBalloon>)controller sent:(BOOL)sent animated:(BOOL)animated {
-  if (self.isClosing) return;
+  // Closing without animation also ends a close that is being animated: the caller's balloon is going away.
+  if (self.isClosing && animated) return;
   self.isClosing = YES;
   void (^completion)(void) = ^{
     void (^onDismiss)(void) = self.onDismiss;
