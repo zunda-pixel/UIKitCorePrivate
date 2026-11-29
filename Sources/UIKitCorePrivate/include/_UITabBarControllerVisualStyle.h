@@ -43,6 +43,11 @@ UIKIT_EXTERN id<UIKitCorePrivateTabBarControllerVisualStyle> _Nullable UIKitCore
   UITabBarController *tabBarController)
   NS_SWIFT_NAME(visualStyle(of:));
 
+/// Returns UIKit's resolved sidebar toggle group, if the visual style supplies one.
+UIKIT_EXTERN UIBarButtonItemGroup * _Nullable UIKitCorePrivateSidebarToggleBarButtonItemGroup(
+  UITabBarController *tabBarController)
+  NS_SWIFT_NAME(sidebarToggleBarButtonItemGroup(for:));
+
 NS_ASSUME_NONNULL_END
 
 #endif /* _UITabBarControllerVisualStyle_h */

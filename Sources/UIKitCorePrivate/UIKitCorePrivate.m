@@ -37,6 +37,19 @@ id<UIKitCorePrivateTabBarControllerVisualStyle> UIKitCorePrivateTabBarController
   return [tabBarController valueForKey:@"_visualStyle"];
 }
 
+@protocol UIKitCorePrivateSidebarToggleGroupProviding <NSObject>
+- (nullable UIBarButtonItemGroup *)_resolvedSidebarToggleBarButtonItemGroup;
+@end
+
+UIBarButtonItemGroup *UIKitCorePrivateSidebarToggleBarButtonItemGroup(UITabBarController *tabBarController) {
+  id<UIKitCorePrivateSidebarToggleGroupProviding> style =
+    (id<UIKitCorePrivateSidebarToggleGroupProviding>)UIKitCorePrivateTabBarControllerVisualStyle(tabBarController);
+  if (![style respondsToSelector:@selector(_resolvedSidebarToggleBarButtonItemGroup)]) {
+    return nil;
+  }
+  return [style _resolvedSidebarToggleBarButtonItemGroup];
+}
+
 @protocol UIKitCorePrivateGlassMaterialInitializing <UIKitCorePrivateGlassMaterial>
 - (id)initWithVariant:(NSInteger)variant;
 @end
