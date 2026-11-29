@@ -389,6 +389,21 @@ static Class UIKitCorePrivateChatTapbackItemClass(Class chatItemClass) {
 - (void)setShouldStopWhenBackgrounded:(BOOL)stops;
 @end
 
+// The emoji of a Tapback that the picker reports.
+static NSString *UIKitCorePrivateChatTapbackEmoji(id<UIKitCorePrivateChatTapbackValue> tapback) {
+  // IMEmojiTapback
+  Class emojiClass = UIKitCorePrivateChatKitClassFromBase64(@"SU1FbW9qaVRhcGJhY2s=");
+  if ([tapback isKindOfClass:emojiClass]) return tapback.associatedMessageEmoji;
+  if (![tapback respondsToSelector:@selector(associatedMessageType)]) return nil;
+  // The classic Tapbacks have no emoji of their own. A classic Tapback that is being removed has a type from 3000.
+  NSArray<NSString *> *classic = UIKitCorePrivateClassicTapbackEmoji();
+  NSInteger index = tapback.associatedMessageType % 1000;
+  if (tapback.associatedMessageType >= 2000 && tapback.associatedMessageType < 4000 && index < (NSInteger)classic.count) {
+    return classic[index];
+  }
+  return nil;
+}
+
 // The delegate of both the accessory view and the picker inside it. A delegate method that is not implemented
 // here answers nil or zero instead of raising.
 @interface UIKitCorePrivateChatTapbackPickerHost : UIKitCorePrivateChatTapbackStandIn
@@ -422,20 +437,8 @@ static Class UIKitCorePrivateChatTapbackItemClass(Class chatItemClass) {
 - (void)tapbackPickerBalloonParentViewRequestedShowEmojiKeyboard:(id)view { self.onEmojiInputChange(YES); }
 - (void)tapbackPickerBalloonParentViewReturningToSuggestionPicker:(id)view { self.onEmojiInputChange(NO); }
 
-- (void)chooseTapback:(id<UIKitCorePrivateChatTapbackValue>)tapback {
-  // IMEmojiTapback
-  Class emojiClass = UIKitCorePrivateChatKitClassFromBase64(@"SU1FbW9qaVRhcGJhY2s=");
-  NSString *emoji = nil;
-  if ([tapback isKindOfClass:emojiClass]) {
-    emoji = tapback.associatedMessageEmoji;
-  } else if ([tapback respondsToSelector:@selector(associatedMessageType)]) {
-    // The classic Tapbacks have no emoji of their own. A classic Tapback that is being removed has a type from 3000.
-    NSArray<NSString *> *classic = UIKitCorePrivateClassicTapbackEmoji();
-    NSInteger index = tapback.associatedMessageType % 1000;
-    if (tapback.associatedMessageType >= 2000 && tapback.associatedMessageType < 4000 && index < (NSInteger)classic.count) {
-      emoji = classic[index];
-    }
-  }
+- (void)chooseTapback:(id)tapback {
+  NSString *emoji = UIKitCorePrivateChatTapbackEmoji(tapback);
   if (emoji.length > 0) self.onEmoji(emoji);
 }
 
@@ -446,6 +449,8 @@ static Class UIKitCorePrivateChatTapbackItemClass(Class chatItemClass) {
 // screen. A cell that is only marked still reports a choice when it is tapped.
 @interface UIKitCorePrivateChatTapbackSelectionMarker : UIView
 @property (nonatomic, copy) NSSet<NSString *> *reactions;
+// What has the picker (`pickerBalloonParentView`). The superview when nil.
+@property (nonatomic, weak) id pickerOwner;
 @property (nonatomic, weak) UICollectionView *collectionView;
 @end
 
@@ -458,7 +463,7 @@ static void *UIKitCorePrivateChatTapbackSelectionContext = &UIKitCorePrivateChat
   if (self.window == nil || self.collectionView != nil) return;
   UICollectionView *collectionView = nil;
   @try {
-    id controller = [[self.superview valueForKey:@"pickerBalloonParentView"] valueForKey:@"tapbackPickerViewController"];
+    id controller = [[(self.pickerOwner ?: self.superview) valueForKey:@"pickerBalloonParentView"] valueForKey:@"tapbackPickerViewController"];
     if ([controller isKindOfClass:UIViewController.class]) collectionView = (UICollectionView *)[(UIViewController *)controller view];
   } @catch (NSException *exception) {}
   if (![collectionView isKindOfClass:UICollectionView.class]) return;
@@ -511,23 +516,30 @@ static void *UIKitCorePrivateChatTapbackSelectionContext = &UIKitCorePrivateChat
 
 @end
 
-UIView *UIKitCorePrivateChatTapbackPickerCreate(
-  CGRect layoutBounds, BOOL isFromMe, NSArray<NSString *> *ownReactions,
-  void (^onEmoji)(NSString *), void (^onEmojiInputChange)(BOOL), void (^onDismissRequest)(void)
-) {
+static UIView *UIKitCorePrivateChatTapbackSelectionMarkerCreate(NSArray<NSString *> *ownReactions, id pickerOwner) {
+  NSMutableSet<NSString *> *reactions = [NSMutableSet set];
+  for (NSString *reaction in ownReactions) [reactions addObject:UIKitCorePrivateEmojiWithoutPresentationSelector(reaction)];
+  UIKitCorePrivateChatTapbackSelectionMarker *marker = [[UIKitCorePrivateChatTapbackSelectionMarker alloc] initWithFrame:CGRectZero];
+  marker.hidden = YES;
+  marker.userInteractionEnabled = NO;
+  marker.reactions = reactions;
+  marker.pickerOwner = pickerOwner;
+  return marker;
+}
+
+static void UIKitCorePrivateChatTapbackAnimationTimerKeepRunning(void);
+
+// The item of a synthetic message for the picker, with the reactions of the user as the Tapbacks on it.
+static id UIKitCorePrivateChatTapbackItemCreate(CGFloat width, BOOL isFromMe, NSArray<NSString *> *ownReactions) {
   // IMMessageItem, IMTextMessagePartChatItem, CKTextMessagePartChatItem
   Class messageClass = UIKitCorePrivateChatKitClassFromBase64(@"SU1NZXNzYWdlSXRlbQ==");
   Class partClass = UIKitCorePrivateChatKitClassFromBase64(@"SU1UZXh0TWVzc2FnZVBhcnRDaGF0SXRlbQ==");
   Class chatItemClass = UIKitCorePrivateChatKitClassFromBase64(@"Q0tUZXh0TWVzc2FnZVBhcnRDaGF0SXRlbQ==");
-  // CKTapbackPickerContainerAccessoryView
-  Class accessoryClass = UIKitCorePrivateChatKitClassFromBase64(@"Q0tUYXBiYWNrUGlja2VyQ29udGFpbmVyQWNjZXNzb3J5Vmlldw==");
-  if (messageClass == Nil || partClass == Nil || chatItemClass == Nil || accessoryClass == Nil) return nil;
-  // The shape of these initializers was checked on iOS 27.3. With another shape the menu opens without the picker
-  // instead of raising an unrecognized selector.
+  if (messageClass == Nil || partClass == Nil || chatItemClass == Nil) return nil;
+  // The shape of these initializers was checked on iOS 27.3. With another shape nothing is made, instead of raising
+  // an unrecognized selector.
   if (![messageClass instancesRespondToSelector:@selector(initWithSender:time:body:attributes:fileTransferGUIDs:flags:error:guid:threadIdentifier:)] ||
-      ![partClass instancesRespondToSelector:@selector(_initWithItem:text:translationSecondaryText:index:messagePartRange:subject:isShowingEditHistory:showTranslationAlternateText:)] ||
-      ![accessoryClass instancesRespondToSelector:@selector(init:layoutBounds:delegate:)]) return nil;
-
+      ![partClass instancesRespondToSelector:@selector(_initWithItem:text:translationSecondaryText:index:messagePartRange:subject:isShowingEditHistory:showTranslationAlternateText:)]) return nil;
   // ChatKit reads the item of the message when it builds the suggestions, and traps without one. The item
   // is synthetic: the picker only needs to know which side the balloon is on.
   // 1 << 2 is the "from me" flag of an IMMessageItem.
@@ -544,13 +556,17 @@ UIView *UIKitCorePrivateChatTapbackPickerCreate(
   typedef id (*ChatItemInitializer)(__attribute__((ns_consumed)) id, SEL, id, CGFloat) __attribute__((ns_returns_retained));
   Class itemClass = UIKitCorePrivateChatTapbackItemClass(chatItemClass);
   if (itemClass == Nil) return nil;
-  id item = ((ChatItemInitializer)objc_msgSend)([itemClass alloc], chatItemInitializer, part, CGRectGetWidth(layoutBounds));
+  id item = ((ChatItemInitializer)objc_msgSend)([itemClass alloc], chatItemInitializer, part, width);
   if (item == nil) return nil;
   UIKitCorePrivateChatTapbackAggregate *aggregate = UIKitCorePrivateChatTapbackAggregateCreate(ownReactions);
   if (aggregate != nil) {
     objc_setAssociatedObject(item, &UIKitCorePrivateChatTapbackAssociatedItemsKey, @[aggregate], OBJC_ASSOCIATION_COPY_NONATOMIC);
   }
+  UIKitCorePrivateChatTapbackAnimationTimerKeepRunning();
+  return item;
+}
 
+static void UIKitCorePrivateChatTapbackAnimationTimerKeepRunning(void) {
   // The classic Tapbacks are drawn by frames of an animation, driven by a timer that stops while it takes
   // the app to be in the background. It takes a third-party app to be there all the time, which leaves the
   // classic Tapbacks on their empty first frame.
@@ -562,6 +578,17 @@ UIView *UIKitCorePrivateChatTapbackPickerCreate(
       [(id)timerClass instancesRespondToSelector:@selector(setShouldStopWhenBackgrounded:)]) {
     [[timerClass sharedTimer] setShouldStopWhenBackgrounded:NO];
   }
+}
+
+UIView *UIKitCorePrivateChatTapbackPickerCreate(
+  CGRect layoutBounds, BOOL isFromMe, NSArray<NSString *> *ownReactions,
+  void (^onEmoji)(NSString *), void (^onEmojiInputChange)(BOOL), void (^onDismissRequest)(void)
+) {
+  // CKTapbackPickerContainerAccessoryView
+  Class accessoryClass = UIKitCorePrivateChatKitClassFromBase64(@"Q0tUYXBiYWNrUGlja2VyQ29udGFpbmVyQWNjZXNzb3J5Vmlldw==");
+  if (![accessoryClass instancesRespondToSelector:@selector(init:layoutBounds:delegate:)]) return nil;
+  id item = UIKitCorePrivateChatTapbackItemCreate(CGRectGetWidth(layoutBounds), isFromMe, ownReactions);
+  if (item == nil) return nil;
 
   UIKitCorePrivateChatTapbackPickerHost *host = [UIKitCorePrivateChatTapbackPickerHost new];
   host.onEmoji = onEmoji;
@@ -571,16 +598,139 @@ UIView *UIKitCorePrivateChatTapbackPickerCreate(
     init:item layoutBounds:layoutBounds delegate:host];
   if (accessory == nil) return nil;
   if (ownReactions.count > 1) {
-    NSMutableSet<NSString *> *reactions = [NSMutableSet set];
-    for (NSString *reaction in ownReactions) [reactions addObject:UIKitCorePrivateEmojiWithoutPresentationSelector(reaction)];
-    UIKitCorePrivateChatTapbackSelectionMarker *marker = [[UIKitCorePrivateChatTapbackSelectionMarker alloc] initWithFrame:CGRectZero];
-    marker.hidden = YES;
-    marker.userInteractionEnabled = NO;
-    marker.reactions = reactions;
-    [accessory addSubview:marker];
+    [accessory addSubview:UIKitCorePrivateChatTapbackSelectionMarkerCreate(ownReactions, nil)];
   }
   // ChatKit holds its delegates weakly.
   static const char hostKey = 0;
   objc_setAssociatedObject(accessory, &hostKey, host, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
   return accessory;
+}
+
+
+@protocol UIKitCorePrivateChatFullScreenBalloon <NSObject>
++ (id)tapbackPickerContext;
+- (instancetype)initWithChatItem:(id)item interfaceActions:(id)actions displayConfiguration:(id)configuration delegate:(id)delegate;
+- (void)performCancelAnimationWithCompletion:(void (^)(void))completion;
+- (void)performSendAndCloseAnimationWithCompletion:(void (^)(void))completion;
+- (void)dismissImmediatelyWithNoAnimations;
+@end
+
+// The delegate of ChatKit's full-screen balloon view controller, in place of the chat controller of Messages.
+// A delegate method that is not implemented here is either not called (ChatKit asks first) or answers nil or zero.
+@interface UIKitCorePrivateChatTapbackOverlayHost : UIKitCorePrivateChatTapbackStandIn
+@property (nonatomic, strong) UIView *balloon;
+@property (nonatomic, copy) CGRect (^balloonFrame)(UIView *);
+@property (nonatomic, copy) void (^onEmoji)(NSString *);
+@property (nonatomic, copy) void (^onEmojiInputChange)(BOOL);
+@property (nonatomic, copy) void (^onBalloonHiddenChange)(BOOL);
+@property (nonatomic, copy) void (^onDismiss)(void);
+@property (nonatomic) BOOL isClosing;
+@end
+
+@implementation UIKitCorePrivateChatTapbackOverlayHost
+
+- (CGRect)fullScreenBalloonViewController:(UIViewController *)controller balloonFrameForChatItem:(id)item {
+  return self.balloonFrame(controller.view);
+}
+- (UIView *)fullScreenBalloonViewController:(UIViewController *)controller duplicatedViewForChatItem:(id)item { return self.balloon; }
+// The balloon in the transcript. Messages hands over ChatKit's own balloon view; here the caller hides and shows
+// its own view when it is told to.
+- (id)fullScreenBalloonViewController:(UIViewController *)controller balloonViewForChatItem:(id)item { return nil; }
+- (void)fullScreenBalloonViewController:(id)controller updateTranscriptBalloonViewAppearanceAsHidden:(BOOL)hidden {
+  self.onBalloonHiddenChange(hidden);
+}
+- (CGRect)fullScreenBalloonViewControllerSafeAreaLayoutFrame:(UIViewController *)controller {
+  return controller.view.safeAreaLayoutGuide.layoutFrame;
+}
+- (BOOL)shouldShowTapbackPickerForFullScreenBalloonViewController:(id)controller { return YES; }
+// Who reacted is read from the Tapbacks of a real message, which the synthetic message does not have.
+- (BOOL)shouldShowTapbackAttributionForFullScreenBalloonViewController:(id)controller { return NO; }
+- (BOOL)fullScreenBalloonViewControllerShouldShowReplyButton:(id)controller { return NO; }
+- (BOOL)fullScreenBalloonViewControllerShouldShowHightlightButton:(id)controller forChatItem:(id)item { return NO; }
+- (BOOL)fullScreenBalloonViewControllerShouldEnableStickerTapbacks:(id)controller { return NO; }
+- (NSArray *)contextualChatItemsForFullScreenBalloonViewController:(id)controller { return @[]; }
+- (void)fullScreenBalloonViewController:(id)controller didSelectTapback:(id)tapback { [self chooseTapback:tapback in:controller]; }
+- (void)fullScreenBalloonViewController:(id)controller didDeselectTapback:(id)tapback { [self chooseTapback:tapback in:controller]; }
+// ChatKit waits for the transcript to scroll the balloon into place before it shows the picker. The caller's
+// list is not scrolled.
+- (void)fullScreenBalloonViewController:(id)controller verticallyScrollTranscriptByAmount:(CGFloat)amount
+                               animated:(BOOL)animated duration:(NSTimeInterval)duration completion:(void (^)(void))completion {
+  if (completion != nil) completion();
+}
+- (void)fullScreenBalloonViewControllerHandleDismissTap:(id)controller { [self close:controller sent:NO animated:YES]; }
+- (void)fullScreenBalloonViewControllerWillTransitionToKeyboardInput:(id)controller { self.onEmojiInputChange(YES); }
+- (void)fullScreenBalloonViewControllerWillReturnToSuggestionsPicker:(id)controller { self.onEmojiInputChange(NO); }
+
+- (void)chooseTapback:(id)tapback in:(id)controller {
+  if (self.isClosing) return;
+  NSString *emoji = UIKitCorePrivateChatTapbackEmoji(tapback);
+  if (emoji.length > 0) self.onEmoji(emoji);
+  [self close:controller sent:YES animated:YES];
+}
+
+- (void)close:(id<UIKitCorePrivateChatFullScreenBalloon>)controller sent:(BOOL)sent animated:(BOOL)animated {
+  if (self.isClosing) return;
+  self.isClosing = YES;
+  void (^completion)(void) = ^{
+    void (^onDismiss)(void) = self.onDismiss;
+    self.onDismiss = nil;
+    if (onDismiss != nil) onDismiss();
+  };
+  if (!animated) {
+    [controller dismissImmediatelyWithNoAnimations];
+    completion();
+  } else if (sent) {
+    [controller performSendAndCloseAnimationWithCompletion:completion];
+  } else {
+    [controller performCancelAnimationWithCompletion:completion];
+  }
+}
+
+@end
+
+static const char UIKitCorePrivateChatTapbackOverlayHostKey = 0;
+
+UIViewController *UIKitCorePrivateChatTapbackOverlayCreate(
+  UIView *balloon, CGFloat width, CGRect (^balloonFrame)(UIView *), BOOL isFromMe, NSArray<NSString *> *ownReactions,
+  void (^onEmoji)(NSString *), void (^onEmojiInputChange)(BOOL), void (^onBalloonHiddenChange)(BOOL),
+  void (^onDismiss)(void)
+) {
+  // CKFullScreenBalloonViewControllerPhone, CKFullScreenBalloonViewDisplayConfiguration, CKCoreChatController
+  Class controllerClass = UIKitCorePrivateChatKitClassFromBase64(@"Q0tGdWxsU2NyZWVuQmFsbG9vblZpZXdDb250cm9sbGVyUGhvbmU=");
+  Class configurationClass = UIKitCorePrivateChatKitClassFromBase64(@"Q0tGdWxsU2NyZWVuQmFsbG9vblZpZXdEaXNwbGF5Q29uZmlndXJhdGlvbg==");
+  Class chatControllerClass = UIKitCorePrivateChatKitClassFromBase64(@"Q0tDb3JlQ2hhdENvbnRyb2xsZXI=");
+  // The shape of these was checked on iOS 27.3. With another shape nothing is made, instead of raising an
+  // unrecognized selector.
+  if (![controllerClass instancesRespondToSelector:@selector(initWithChatItem:interfaceActions:displayConfiguration:delegate:)] ||
+      ![controllerClass instancesRespondToSelector:@selector(performCancelAnimationWithCompletion:)] ||
+      ![controllerClass instancesRespondToSelector:@selector(performSendAndCloseAnimationWithCompletion:)] ||
+      ![controllerClass instancesRespondToSelector:@selector(dismissImmediatelyWithNoAnimations)] ||
+      ![configurationClass respondsToSelector:@selector(tapbackPickerContext)] ||
+      ![chatControllerClass instancesRespondToSelector:@selector(fullScreenBalloonViewController:duplicatedViewForChatItem:)]) return nil;
+  id item = UIKitCorePrivateChatTapbackItemCreate(width, isFromMe, ownReactions);
+  if (item == nil) return nil;
+  UIKitCorePrivateChatTapbackOverlayHost *host = [UIKitCorePrivateChatTapbackOverlayHost new];
+  // The delegate methods that return a rectangle take their signatures from the chat controller of Messages.
+  host.standsInFor = chatControllerClass;
+  host.balloon = balloon;
+  host.balloonFrame = balloonFrame;
+  host.onEmoji = onEmoji;
+  host.onEmojiInputChange = onEmojiInputChange;
+  host.onBalloonHiddenChange = onBalloonHiddenChange;
+  host.onDismiss = onDismiss;
+  id configuration = [(Class<UIKitCorePrivateChatFullScreenBalloon>)configurationClass tapbackPickerContext];
+  UIViewController *controller = (UIViewController *)[(id<UIKitCorePrivateChatFullScreenBalloon>)[controllerClass alloc]
+    initWithChatItem:item interfaceActions:nil displayConfiguration:configuration delegate:host];
+  if (controller == nil) return nil;
+  // ChatKit holds its delegate weakly.
+  objc_setAssociatedObject(controller, &UIKitCorePrivateChatTapbackOverlayHostKey, host, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+  if (ownReactions.count > 1) {
+    [controller.view addSubview:UIKitCorePrivateChatTapbackSelectionMarkerCreate(ownReactions, controller)];
+  }
+  return controller;
+}
+
+void UIKitCorePrivateChatTapbackOverlayDismiss(UIViewController *overlay, BOOL animated) {
+  UIKitCorePrivateChatTapbackOverlayHost *host = objc_getAssociatedObject(overlay, &UIKitCorePrivateChatTapbackOverlayHostKey);
+  [host close:(id<UIKitCorePrivateChatFullScreenBalloon>)overlay sent:NO animated:animated];
 }
