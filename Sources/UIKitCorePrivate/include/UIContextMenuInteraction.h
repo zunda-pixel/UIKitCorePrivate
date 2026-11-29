@@ -14,6 +14,8 @@ NS_SWIFT_NAME(ContextMenuStyle)
 @protocol UIKitCorePrivateContextMenuStyle <NSObject>
 @property (nonatomic) UIKitCorePrivateContextMenuLayout preferredLayout;
 @property (nonatomic) BOOL shouldMenuOverlapSourcePreview;
+// The space kept free between each edge of the container and the preview with its menu.
+@property (nonatomic) UIEdgeInsets preferredEdgeInsets;
 @end
 
 UIKIT_EXTERN id<UIKitCorePrivateContextMenuStyle> UIKitCorePrivateContextMenuStyleCreate(void)
@@ -46,7 +48,22 @@ UIKIT_EXTERN void UIKitCorePrivateSetContextMenuPreviewOutline(UIView *view, UIB
                           configuration:(UIContextMenuConfiguration *)configuration
     interactionEffectForTargetedPreview:(UITargetedPreview *)preview
   NS_SWIFT_NAME(contextMenuInteraction(_:configuration:interactionEffectFor:));
+// Views shown around the preview while the menu is open (`_UIContextMenuAccessoryView`), such as the Tapback
+// picker of Messages. UIKit asks for them only through an interaction made by
+// UIKitCorePrivateContextMenuInteractionCreateWithAccessories.
+- (NSArray<UIView *> *)_contextMenuInteraction:(UIContextMenuInteraction *)interaction
+          accessoriesForMenuWithConfiguration:(UIContextMenuConfiguration *)configuration
+  NS_SWIFT_NAME(contextMenuInteraction(_:accessoriesForMenuWith:));
 @end
+
+// A context menu interaction that asks its delegate for accessory views.
+// On iOS 27.3 a plain UIContextMenuInteraction did not call
+// `_contextMenuInteraction:accessoriesForMenuWithConfiguration:` in a third-party app. This subclass answers
+// UIKit's internal request for the accessory views from the delegate instead.
+// If a later OS renames that request, the menu opens without the accessory views.
+UIKIT_EXTERN UIContextMenuInteraction *UIKitCorePrivateContextMenuInteractionCreateWithAccessories(
+  id<UIKitCorePrivateContextMenuInteractionDelegate> delegate
+) NS_SWIFT_UI_ACTOR NS_SWIFT_NAME(makeContextMenuInteractionWithAccessories(delegate:));
 
 NS_ASSUME_NONNULL_END
 

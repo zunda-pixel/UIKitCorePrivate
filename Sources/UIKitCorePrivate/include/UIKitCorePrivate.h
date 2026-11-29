@@ -11,4 +11,5 @@
 #import "UIButton.h"
 #import "UIPopoverPresentationController.h"
 #import "ChatBalloon.h"
+#import "ChatTapbackPicker.h"
 #import "UIContextMenuInteraction.h"
