@@ -1225,3 +1225,21 @@ void UIKitCorePrivateChatTapbackOverlayDismiss(UIViewController *overlay, BOOL a
   UIKitCorePrivateChatTapbackOverlayHost *host = objc_getAssociatedObject(overlay, &UIKitCorePrivateChatTapbackOverlayHostKey);
   [host close:(id<UIKitCorePrivateChatFullScreenBalloon>)overlay sent:NO animated:animated];
 }
+
+static UIView *UIKitCorePrivateFindTitleControl(UIView *view, Class titleClass) {
+  if ([view isKindOfClass:titleClass]) {
+    return view;
+  }
+  for (UIView *subview in view.subviews) {
+    UIView *titleControl = UIKitCorePrivateFindTitleControl(subview, titleClass);
+    if (titleControl) {
+      return titleControl;
+    }
+  }
+  return nil;
+}
+
+UIView *UIKitCorePrivateNavigationBarTitleControl(UINavigationBar *navigationBar) {
+  Class titleClass = NSClassFromString(@"_UINavigationBarTitleControl");
+  return titleClass ? UIKitCorePrivateFindTitleControl(navigationBar, titleClass) : nil;
+}
