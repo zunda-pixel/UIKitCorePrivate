@@ -15,6 +15,9 @@ NS_SWIFT_NAME(TabBarControllerAdaptiveConfiguration)
 
 @property (nonatomic) BOOL supportsOverlaySidebarMode;
 
+/// Controls whether UIKit adds the standard sidebar toggle to the hosting navigation bar.
+@property (nonatomic) BOOL wantsSidebarButtonInHostingNavigationBar;
+
 @end
 
 /// The visual style of a tab bar controller, the `_visualStyle` instance variable of `UITabBarController`.
