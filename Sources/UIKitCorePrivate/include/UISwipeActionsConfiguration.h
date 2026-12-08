@@ -3,9 +3,10 @@
 NS_ASSUME_NONNULL_BEGIN
 
 typedef NS_ENUM(NSInteger, TBPSwipeActionsStyle) {
-    TBPSwipeActionsStyleStandard = 0,
-    TBPSwipeActionsStyleCircular = 1,
-    TBPSwipeActionsStyleRounded = 2,
+    TBPSwipeActionsStyleAutomatic = 0,
+    TBPSwipeActionsStyleStandard = 1,
+    TBPSwipeActionsStyleCircular = 2,
+    TBPSwipeActionsStyleRounded = 3,
 };
 
 @interface UISwipeActionsConfiguration (UIKitCorePrivate)
