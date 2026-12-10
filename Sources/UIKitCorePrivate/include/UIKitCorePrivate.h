@@ -14,3 +14,4 @@
 #import "ChatTapbackPicker.h"
 #import "UIContextMenuInteraction.h"
 #import "UIViewController.h"
+#import "UIFloatingSearchBar.h"

@@ -1243,3 +1243,37 @@ UIView *UIKitCorePrivateNavigationBarTitleControl(UINavigationBar *navigationBar
   Class titleClass = NSClassFromString(@"_UINavigationBarTitleControl");
   return titleClass ? UIKitCorePrivateFindTitleControl(navigationBar, titleClass) : nil;
 }
+
+static BOOL UIKitCorePrivateContainsSearchField(UIView *view) {
+  if ([view isKindOfClass:UISearchTextField.class]) return YES;
+  for (UIView *child in view.subviews) {
+    if (UIKitCorePrivateContainsSearchField(child)) return YES;
+  }
+  return NO;
+}
+
+static UIView *UIKitCorePrivateFindFloatingSearchControl(UIView *view, NSString *suffix) {
+  if ([NSStringFromClass(view.class) hasSuffix:suffix] && UIKitCorePrivateContainsSearchField(view)) {
+    return view;
+  }
+  for (UIView *child in view.subviews) {
+    UIView *match = UIKitCorePrivateFindFloatingSearchControl(child, suffix);
+    if (match) return match;
+  }
+  return nil;
+}
+
+UIView *UIKitCorePrivateFloatingSearchControl(UIView *root) {
+  // UIPlatformGlassInteractionView. Its Swift runtime name includes a private context.
+  NSString *suffix = UIKitCorePrivateStringFromBase64(@"VUlQbGF0Zm9ybUdsYXNzSW50ZXJhY3Rpb25WaWV3");
+  return UIKitCorePrivateFindFloatingSearchControl(root, suffix);
+}
+
+UIView *UIKitCorePrivateFloatingBarRenderingHost(UIView *control) {
+  // FloatingBarHostingView is generic; match its runtime name independently of its specialization.
+  NSString *name = UIKitCorePrivateStringFromBase64(@"RmxvYXRpbmdCYXJIb3N0aW5nVmlldw==");
+  for (UIView *ancestor = control.superview; ancestor; ancestor = ancestor.superview) {
+    if ([NSStringFromClass(ancestor.class) containsString:name]) return ancestor;
+  }
+  return nil;
+}
